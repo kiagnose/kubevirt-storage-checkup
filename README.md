@@ -113,3 +113,5 @@ kubectl get configmap storage-checkup-config -n <target-namespace> -o yaml
 |status.result.vmSnapshot|VM snapshot creation and validation||
 |status.result.vmRestore|VM restore from snapshot||
 |status.result.concurrentVMBoot|Concurrent VM boot from a golden image||
+
+If the checkup fails, see [Troubleshooting and Recommendations](docs/troubleshooting-and-recommendations.md).
