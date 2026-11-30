@@ -43,6 +43,7 @@ If you are running this checkup on vanilla Kubernetes (kubeadm, kOps, etc.) rath
 |spec.param.numOfVMs|Optional number of concurrent VMs to boot|False|Default is 10|
 |spec.param.numOfDataVolumes|Optional number of additional data volumes to attach to the VM|False|Default is 0, max is 10|
 |spec.param.skipTeardown|Controls whether the teardown steps should be skipped after checkup completion|False|Available modes: `always`, `onfailure`, `never`. Default is `never`|
+|spec.param.skipChecks|Comma-separated list of checks to skip|False|Available checks: `vmHotplugVolume`, `vmLiveMigration`, `vmSnapshot`, `vmRestore`, `concurrentVMBoot`. Default is to run all checks|
 
 
 ### Example
@@ -68,6 +69,16 @@ The `skipTeardown` field provides more flexibility for debugging by allowing con
 - **`always`/`true`**: Skips the teardown process in all cases. This is useful when you want to keep resources for further inspection.
 - **`onfailure`**: Skips teardown only if a failure occurs. This is particularly helpful when debugging issues after a failure.
 - **`never`/`false`**: Always performs the teardown steps, ensuring that all resources are cleaned up after the checkup run. This is the default behavior.
+
+### SkipChecks
+
+For debugging purposes, the `skipChecks` field skips checks, for example when the feature they exercise is not enabled. It takes the names of the checks as they appear under `status.result`:
+
+```yaml
+spec.param.skipChecks: "vmSnapshot,vmRestore"
+```
+
+A skipped check reports `Skipped - listed in spec.param.skipChecks` and is not counted as a failure. Skipping `vmSnapshot` also skips `vmRestore`, which needs the snapshot. All other checks always run, as later checks build on them.
 
 ## Checkup Results Retrieval
 

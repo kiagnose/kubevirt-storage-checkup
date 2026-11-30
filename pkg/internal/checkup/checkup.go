@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -122,6 +123,7 @@ const (
 	MessageSkipNoVMI                 = "Skipped - no VMI"
 	MessageSkipNoSnapshot            = "Skipped - no VM snapshot"
 	MessageSkipSingleNode            = "Skipped - single node"
+	MessageSkipByConfig              = "Skipped - listed in spec.param." + config.SkipChecksParamName
 
 	pollInterval = 5 * time.Second
 )
@@ -152,6 +154,7 @@ type Checkup struct {
 	goldenImagePvc      *corev1.PersistentVolumeClaim
 	goldenImageSnap     *snapshotv1.VolumeSnapshot
 	vmUnderTest         *kvcorev1.VirtualMachine
+	vmSnapshotReady     bool
 	results             status.Results
 }
 
@@ -174,7 +177,6 @@ func (c *Checkup) Setup(ctx context.Context) error {
 	return nil
 }
 
-//nolint:gocyclo
 func (c *Checkup) Run(ctx context.Context) error {
 	errStr := ""
 
@@ -221,23 +223,16 @@ func (c *Checkup) Run(ctx context.Context) error {
 	if err := c.checkVMIBoot(ctx, &errStr); err != nil {
 		return err
 	}
-	if err := c.checkVMHotplugVolume(ctx, &errStr); err != nil {
-		return err
-	}
-	if err := c.checkVMILiveMigration(ctx, &errStr); err != nil {
-		return err
-	}
 
-	snapshotOK, snapErr := c.checkVMSnapshot(ctx, &errStr)
-	if snapErr != nil {
-		return snapErr
-	}
-	if err := c.checkVMRestore(ctx, snapshotOK, &errStr); err != nil {
-		return err
-	}
-
-	if err := c.checkConcurrentVMIBoot(ctx, &errStr); err != nil {
-		return err
+	for _, check := range c.optionalChecks() {
+		if slices.Contains(c.checkupConfig.SkipChecks, check.name) {
+			log.Printf("%s: %s", check.name, MessageSkipByConfig)
+			*check.result = MessageSkipByConfig
+			continue
+		}
+		if err := check.run(ctx, &errStr); err != nil {
+			return err
+		}
 	}
 
 	if errStr != "" {
@@ -245,6 +240,25 @@ func (c *Checkup) Run(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// optionalCheck is a check the user can skip by listing its name in spec.param.skipChecks.
+type optionalCheck struct {
+	name   string // same as the check's status.result key
+	result *string
+	run    func(ctx context.Context, errStr *string) error
+}
+
+// optionalChecks returns the checks that can be skipped, in the order they run.
+// The checks before them always run, as later checks build on them.
+func (c *Checkup) optionalChecks() []optionalCheck {
+	return []optionalCheck{
+		{"vmHotplugVolume", &c.results.VMHotplugVolume, c.checkVMHotplugVolume},
+		{"vmLiveMigration", &c.results.VMLiveMigration, c.checkVMILiveMigration},
+		{"vmSnapshot", &c.results.VMSnapshot, c.checkVMSnapshot},
+		{"vmRestore", &c.results.VMRestore, c.checkVMRestore},
+		{"concurrentVMBoot", &c.results.ConcurrentVMBoot, c.checkConcurrentVMIBoot},
+	}
 }
 
 func (c *Checkup) checkVersions(ctx context.Context) error {
@@ -1334,13 +1348,13 @@ func (c *Checkup) validateVMSnapshot(snapshot *snapshotv1alpha1.VirtualMachineSn
 	return true
 }
 
-func (c *Checkup) checkVMSnapshot(ctx context.Context, errStr *string) (bool, error) {
+func (c *Checkup) checkVMSnapshot(ctx context.Context, errStr *string) error {
 	log.Print("checkVMSnapshot")
 
 	if c.vmUnderTest == nil {
 		log.Print(MessageSkipNoVMI)
 		c.results.VMSnapshot = MessageSkipNoVMI
-		return false, nil
+		return nil
 	}
 	vmSnapshot := &snapshotv1alpha1.VirtualMachineSnapshot{
 		ObjectMeta: metav1.ObjectMeta{
@@ -1357,21 +1371,21 @@ func (c *Checkup) checkVMSnapshot(ctx context.Context, errStr *string) (bool, er
 
 	log.Printf("Creating VMSnapshot %q at %s", c.snapshotName(), time.Now().Format(time.RFC3339))
 	if _, err := c.client.CreateVirtualMachineSnapshot(ctx, c.namespace, vmSnapshot); err != nil {
-		return false, fmt.Errorf("failed to create VMSnapshot: %w", err)
+		return fmt.Errorf("failed to create VMSnapshot: %w", err)
 	}
 	log.Printf("VMSnapshot %q created", c.snapshotName())
 
 	ready, elapsed := c.waitForVMSnapshotReady(ctx, errStr)
 	if !ready {
-		return false, nil
+		return nil
 	}
 
 	snapshot, err := c.client.GetVirtualMachineSnapshot(ctx, c.namespace, c.snapshotName())
 	if err != nil {
-		return false, fmt.Errorf("failed to get VMSnapshot %q: %w", c.snapshotName(), err)
+		return fmt.Errorf("failed to get VMSnapshot %q: %w", c.snapshotName(), err)
 	}
 	if !c.validateVMSnapshot(snapshot, errStr) {
-		return false, nil
+		return nil
 	}
 
 	log.Printf("VMSnapshot for VM %q succeeded, CreationTime=%s, ReadyToUse=%s",
@@ -1388,7 +1402,8 @@ func (c *Checkup) checkVMSnapshot(ctx context.Context, errStr *string) (bool, er
 	if len(snapshot.Status.SnapshotVolumes.ExcludedVolumes) > 0 {
 		appendSep(&c.results.VMSnapshot, fmt.Sprintf("Excluded volumes: %v", snapshot.Status.SnapshotVolumes.ExcludedVolumes))
 	}
-	return true, nil
+	c.vmSnapshotReady = true
+	return nil
 }
 
 // stopVMUnderTest stops the VM via the KubeVirt Stop subresource and waits until the VMI is gone.
@@ -1422,7 +1437,7 @@ func (c *Checkup) stopVMUnderTest(ctx context.Context) error {
 	return nil
 }
 
-func (c *Checkup) checkVMRestore(ctx context.Context, snapshotOK bool, errStr *string) error {
+func (c *Checkup) checkVMRestore(ctx context.Context, errStr *string) error {
 	log.Print("checkVMRestore")
 
 	if c.vmUnderTest == nil {
@@ -1430,7 +1445,7 @@ func (c *Checkup) checkVMRestore(ctx context.Context, snapshotOK bool, errStr *s
 		c.results.VMRestore = MessageSkipNoVMI
 		return nil
 	}
-	if !snapshotOK {
+	if !c.vmSnapshotReady {
 		log.Print(MessageSkipNoSnapshot)
 		c.results.VMRestore = MessageSkipNoSnapshot
 		return nil
