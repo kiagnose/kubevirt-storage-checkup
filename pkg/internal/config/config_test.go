@@ -140,6 +140,14 @@ func TestNewConfigMapOptionalParams(t *testing.T) {
 	assert.Equal(t, duration, cfg.VMITimeout)
 }
 
+func TestNewShouldParseSkipChecks(t *testing.T) {
+	baseConfig := kconfig.Config{Params: map[string]string{config.SkipChecksParamName: "vmSnapshot, vmRestore"}}
+
+	cfg, err := config.New(baseConfig)
+	assert.NoError(t, err)
+	assert.Equal(t, []string{"vmSnapshot", "vmRestore"}, cfg.SkipChecks)
+}
+
 func newConfigMap() *corev1.ConfigMap {
 	return &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{

@@ -23,7 +23,9 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	kconfig "github.com/kiagnose/kiagnose/kiagnose/config"
 	kconfigmap "github.com/kiagnose/kiagnose/kiagnose/configmap"
@@ -38,6 +40,7 @@ const (
 	NumOfVMsParamName         = "numOfVMs"
 	SkipTeardownParamName     = "skipTeardown"
 	NumOfDataVolumesParamName = "numOfDataVolumes"
+	SkipChecksParamName       = "skipChecks"
 )
 
 // SkipTeardownMode defines the possible modes for skipping teardown.
@@ -70,6 +73,7 @@ type Config struct {
 	NumOfVMs         int
 	SkipTeardown     SkipTeardownMode
 	NumOfDataVolumes int
+	SkipChecks       []string
 }
 
 func New(baseConfig kconfig.Config) (Config, error) {
@@ -127,6 +131,10 @@ func setOptionalParams(baseConfig kconfig.Config, newConfig Config) (Config, err
 				newConfig.SkipTeardown = SkipTeardownAlways
 			}
 		}
+	}
+
+	if rawVal, exists := baseConfig.Params[SkipChecksParamName]; exists {
+		newConfig.SkipChecks = strings.FieldsFunc(rawVal, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 	}
 
 	return newConfig, nil

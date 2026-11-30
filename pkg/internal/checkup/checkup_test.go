@@ -85,6 +85,36 @@ func TestCheckupShouldSucceed(t *testing.T) {
 	assert.Equal(t, expectedResults, actualResults)
 }
 
+func TestCheckupShouldSkipChecksListedInConfig(t *testing.T) {
+	optionalChecks := []string{
+		reporter.VMHotplugVolumeKey,
+		reporter.VMLiveMigrationKey,
+		reporter.VMSnapshotKey,
+		reporter.VMRestoreKey,
+		reporter.ConcurrentVMBootKey,
+	}
+	for _, check := range optionalChecks {
+		t.Run(check, func(t *testing.T) {
+			testClient := newClientStub(clientConfig{})
+			testConfig := newTestConfig()
+			testConfig.SkipChecks = []string{check}
+
+			testCheckup := checkup.New(testClient, testNamespace, testConfig)
+
+			assert.NoError(t, testCheckup.Setup(context.Background()))
+			assert.NoError(t, testCheckup.Run(context.Background()))
+
+			// Only the listed check is skipped, all the others still run.
+			expectedResults := successfulRunResults(testClient.VMIName(checkup.VMIUnderTestNamePrefix))
+			expectedResults[check] = checkup.MessageSkipByConfig
+			if check == reporter.VMSnapshotKey {
+				expectedResults[reporter.VMRestoreKey] = checkup.MessageSkipNoSnapshot
+			}
+			assert.Equal(t, expectedResults, reporter.FormatResults(testCheckup.Results()))
+		})
+	}
+}
+
 var tests = map[string]struct {
 	clientConfig    clientConfig
 	expectedResults map[string]string
