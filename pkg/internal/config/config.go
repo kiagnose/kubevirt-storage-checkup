@@ -36,6 +36,7 @@ import (
 
 const (
 	StorageClassParamName     = "storageClass"
+	StorageClassesParamName   = "storageClasses"
 	VMITimeoutParamName       = "vmiTimeout"
 	NumOfVMsParamName         = "numOfVMs"
 	SkipTeardownParamName     = "skipTeardown"
@@ -69,11 +70,32 @@ type Config struct {
 	PodName          string
 	PodUID           string
 	StorageClass     string
+	StorageClasses   []string
 	VMITimeout       time.Duration
 	NumOfVMs         int
 	SkipTeardown     SkipTeardownMode
 	NumOfDataVolumes int
 	SkipChecks       []string
+}
+
+func (c Config) TargetStorageClasses() []string {
+	seen := map[string]struct{}{}
+	var names []string
+	for _, name := range append([]string{c.StorageClass}, c.StorageClasses...) {
+		if name == "" {
+			continue
+		}
+		if _, duplicate := seen[name]; duplicate {
+			continue
+		}
+		seen[name] = struct{}{}
+		names = append(names, name)
+	}
+	return names
+}
+
+func parseList(rawVal string) []string {
+	return strings.FieldsFunc(rawVal, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 }
 
 func New(baseConfig kconfig.Config) (Config, error) {
@@ -94,6 +116,10 @@ func setOptionalParams(baseConfig kconfig.Config, newConfig Config) (Config, err
 
 	if sc, exists := baseConfig.Params[StorageClassParamName]; exists {
 		newConfig.StorageClass = sc
+	}
+
+	if rawVal, exists := baseConfig.Params[StorageClassesParamName]; exists {
+		newConfig.StorageClasses = parseList(rawVal)
 	}
 
 	if rawVal, exists := baseConfig.Params[VMITimeoutParamName]; exists && rawVal != "" {
@@ -134,7 +160,7 @@ func setOptionalParams(baseConfig kconfig.Config, newConfig Config) (Config, err
 	}
 
 	if rawVal, exists := baseConfig.Params[SkipChecksParamName]; exists {
-		newConfig.SkipChecks = strings.FieldsFunc(rawVal, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+		newConfig.SkipChecks = parseList(rawVal)
 	}
 
 	return newConfig, nil
