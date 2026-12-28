@@ -31,7 +31,8 @@ kubectl patch kubevirt kubevirt -n kubevirt --type=merge \
 - **DeclarativeHotplugVolumes**: Required for the hotplug volume check. The checkup
   adds and removes hotpluggable volumes on the VirtualMachine spec.
 - **Snapshot**: Required for VM snapshot creation and restore tests. Without this,
-  snapshot tests will be skipped.
+  the snapshot check fails, and the restore and concurrent VM boot checks do not
+  run.
 
 ### Default Network Interface
 
@@ -111,8 +112,10 @@ kubectl wait -n <target-namespace> dataimportcron/fedora-golden \
 
 Without a golden image, the following checks are silently skipped:
 - VM boot from golden image
+- VM volume clone
 - VM live migration
 - VM volume hotplug
+- VM snapshot and restore
 - Concurrent VM boot
 
 The golden image persists across checkup runs. You only need to create it
@@ -151,6 +154,7 @@ data:
 | `spec.param.vmiTimeout` | 3m | Timeout per individual VM operation (boot, migration, hotplug) |
 | `spec.param.numOfVMs` | 10 | Number of VMs for the concurrent boot test |
 | `spec.param.storageClass` | (default SC) | Override the StorageClass used for tests |
+| `spec.param.storageClasses` | (default SC) | Comma-separated list of StorageClasses to test in one run, see [Multiple Storage Classes](../README.md#multiple-storage-classes) |
 
 ## 5. Checking Results
 

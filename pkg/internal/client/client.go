@@ -22,10 +22,13 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 
@@ -116,6 +119,10 @@ func (c *Client) CreateDataVolume(ctx context.Context, namespace string, dv *cdi
 	return c.CdiClient().CdiV1beta1().DataVolumes(namespace).Create(ctx, dv, metav1.CreateOptions{})
 }
 
+func (c *Client) GetDataVolume(ctx context.Context, namespace, name string) (*cdiv1.DataVolume, error) {
+	return c.CdiClient().CdiV1beta1().DataVolumes(namespace).Get(ctx, name, metav1.GetOptions{})
+}
+
 func (c *Client) DeleteDataVolume(ctx context.Context, namespace, name string) error {
 	return c.CdiClient().CdiV1beta1().DataVolumes(namespace).Delete(ctx, name, metav1.DeleteOptions{})
 }
@@ -150,6 +157,19 @@ func (c *Client) ListDataImportCrons(ctx context.Context, namespace string) (*cd
 
 func (c *Client) ListVirtualMachinesInstances(ctx context.Context, namespace string) (*kvcorev1.VirtualMachineInstanceList, error) {
 	return c.VirtualMachineInstance(namespace).List(ctx, &metav1.ListOptions{})
+}
+
+// ServesResource says whether the cluster serves an API resource. Unlike a list call it needs no
+// permission on the resource, so a missing API is not mistaken for a missing permission.
+func (c *Client) ServesResource(resource schema.GroupVersionResource) (bool, error) {
+	served, err := c.DiscoveryClient().ServerResourcesForGroupVersion(resource.GroupVersion().String())
+	if k8serrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(served.APIResources, func(r metav1.APIResource) bool { return r.Name == resource.Resource }), nil
 }
 
 func (c *Client) ListCDIs(ctx context.Context) (*cdiv1.CDIList, error) {

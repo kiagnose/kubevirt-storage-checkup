@@ -201,7 +201,7 @@ func newCheckupRole() *rbacv1.Role {
 			{
 				APIGroups: []string{"cdi.kubevirt.io"},
 				Resources: []string{"datavolumes"},
-				Verbs:     []string{"create", "delete"},
+				Verbs:     []string{"create", "delete", "get"},
 			},
 			{
 				APIGroups: []string{""},

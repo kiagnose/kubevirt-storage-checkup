@@ -140,6 +140,39 @@ func TestNewConfigMapOptionalParams(t *testing.T) {
 	assert.Equal(t, duration, cfg.VMITimeout)
 }
 
+func TestStorageClassesParam(t *testing.T) {
+	testCases := []struct {
+		name           string
+		storageClass   string
+		storageClasses string
+		wantParsed     []string
+		wantTargets    []string
+	}{
+		{name: "none requested"},
+		{name: "only storageClass", storageClass: "a", wantTargets: []string{"a"}},
+		{name: "list with spaces and empty entries", storageClasses: " a, ,b ,", wantParsed: []string{"a", "b"},
+			wantTargets: []string{"a", "b"}},
+		{name: "storageClass first and duplicates removed", storageClass: "b", storageClasses: "a,b,a,c",
+			wantParsed: []string{"a", "b", "a", "c"}, wantTargets: []string{"b", "a", "c"}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			params := map[string]string{}
+			if testCase.storageClass != "" {
+				params[config.StorageClassParamName] = testCase.storageClass
+			}
+			if testCase.storageClasses != "" {
+				params[config.StorageClassesParamName] = testCase.storageClasses
+			}
+
+			cfg, err := config.New(kconfig.Config{Params: params})
+			assert.NoError(t, err)
+			assert.Equal(t, testCase.wantParsed, cfg.StorageClasses)
+			assert.Equal(t, testCase.wantTargets, cfg.TargetStorageClasses())
+		})
+	}
+}
+
 func TestNewShouldParseSkipChecks(t *testing.T) {
 	baseConfig := kconfig.Config{Params: map[string]string{config.SkipChecksParamName: "vmSnapshot, vmRestore"}}
 

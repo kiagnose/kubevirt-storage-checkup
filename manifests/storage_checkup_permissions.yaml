@@ -26,7 +26,7 @@ rules:
     verbs: [ "create" ]
   - apiGroups: [ "cdi.kubevirt.io" ]
     resources: [ "datavolumes" ]
-    verbs: [ "create", "delete" ]
+    verbs: [ "create", "delete", "get" ]
   - apiGroups: [ "" ]
     resources: [ "persistentvolumeclaims" ]
     verbs: [ "delete" ]
