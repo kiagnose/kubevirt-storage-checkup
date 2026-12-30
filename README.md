@@ -87,6 +87,9 @@ After the checkup Job had completed, the results are made available at the user-
 ```bash
 kubectl get configmap storage-checkup-config -n <target-namespace> -o yaml
 ```
+
+See [docs/checks-guide.md](docs/checks-guide.md) for more details about each check.
+
 |Key|Description|Remarks|
 |--------------------------------------------------|-------------------------------------------------------------------|----------|
 |status.succeeded|Has the checkup succeeded||
